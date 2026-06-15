@@ -1,0 +1,516 @@
+#imports and initialization of pygame
+import pygame
+import random
+
+pygame.init()
+
+#------------------------------------------------------------------------------------------------------#
+#function definitions:
+
+#getRotatedShape takes a set of relative points and rotation amount and returns rotated relative points
+#relative_points {list}: a set of points relative to the (0,0) in the passed list that define the boxes 
+    #a shape is made of
+#degrees {int}: the amount of degrees to rotate the points by, negative = counterclockwise. Defaults to 
+    #-90 if no argument is provided
+#return {list}: returns a list of the transformed points. Returns the same points passed if there is no 
+    #match for degrees
+def getRotatedShape(relative_points, degrees = -90):
+    #use list comprehensions of relative_points to create transformed points
+    #since relative_points are plotted points on a graph the following equations can be used:
+    #90 degrees counterclockwise x,y -> -y,x
+    #90 degrees clockwise x,y -> y,-x
+    #180 degrees  x,y -> -x,-y
+
+    if degrees == -90:
+        return [(-y, x) for (x, y) in relative_points]
+    
+    elif degrees == 90:
+        return [(y, -x) for (x,y) in relative_points]
+    
+    elif degrees == 180:
+        return [(-x, -y) for (x,y) in relative_points]
+    
+    else:
+        return relative_points
+
+#drawShape takes a screen position, color, points, and an optional scale and uses pygame's draw.rect 
+    #function to color the specified boxes on the screen
+#pos {list}: a list [x,y] that defines the on-screen box for the (0,0) point of the shape to be 
+    #placed
+#color {string}: the color to be used when drawing the boxes
+#relative_points {list}: a set of points relative to the (0,0) in the passed list that define the 
+    #boxes a shape is made of 
+def drawShape(pos, color, relative_points):
+    for x in relative_points:
+        #for each point in relative_points, offset the starting position by that many boxes
+        #this translates the shape's relative points to their correct on-screen placements
+        column = pos[0] + x[0]
+        row = pos[1] + x[1]
+        #draws each box that makes up the shape with a pygame rect object
+        #multiply column and row by size to match the number of pixels each box corresponds to onscreen
+        #pygame uses pixels as its unit of measurement
+        #for tetris, the unit of measurement is a larger box, which is (1 pixel * block_size)
+            #pixels long and wide
+        #convert this larger unit back into pixels by multiplying to draw the shape correctly
+        pygame.draw.rect(screen, color, (column * block_size, row * block_size, block_size, block_size))
+
+#getGlobalPos takes a screen position and relative points and returns the points relative to the screen 
+    #instead of the (0,0) in the relative points
+#pos {list}: a list [x,y] that defines the on-screen box for the (0,0) point of the shape to be placed
+#relative_points {list}: a set of points relative to the (0,0) in relative_points that define the 
+    #boxes a shape is made of 
+#return {list}: a list of the points passed, but now transformed to be relative to the top left 
+    #corner of the pygame screen
+def getGlobalPos(pos, relative_points):
+    return [(pos[0] + x, pos[1] + y) for (x, y) in relative_points]
+
+#isShapePosValid takes filled boxes, relative points, and a screen position to determine whether the 
+    #points passed will overlap with any of the filled_boxes
+#filled_boxes {list}: a list of points
+#relative_points {list}: a set of points relative to the (0,0) in relative_points that define the 
+    #boxes a shape is made of 
+#pos {list}: a list [x,y] that defines the on-screen box for the (0,0) point of the shape to be placed
+#return {boolean}: true if any of the points overlap with a filled box, false if they don't
+def isShapePosValid(filled_boxes, relative_points, pos):
+    #get the global (screen corner relative) points
+    shape_box_coords = getGlobalPos(pos, relative_points)
+
+    for x in shape_box_coords:
+        if x in filled_boxes:
+            return False
+    return True
+
+#checkForRow accesses color_map and checks if there are any blacks (empty boxes) in each row
+#return {int}: the number of rows that don't have a black in them, meaning they are completely filled
+def checkForRow():
+    y = 0
+    rows = 0
+    #use y as an index with a while loop since popping elements from a list interferes with a for loop
+    while y < len(color_map):
+        #if there are no empty (black) spaces
+        if "black" not in color_map[y]:
+            color_map.pop(y)
+            color_map.insert(0, ["black"] * max_x)
+            rows += 1
+
+        else:
+            y += 1
+
+    return rows
+
+#populateColorMap fills the boxes of color map with a passed color
+def populateColorMap(boxes, color):
+    for i in boxes:
+        #use 0 <= i[0] < max_x and 0 <= i[1] < max_y as a safety check to make sure the passed 
+            #box coordinates are within the screen bounds
+        if 0 <= i[0] < max_x and 0 <= i[1] < max_y:
+            color_map[i[1]][i[0]] = color
+
+#showColors updates the screen with the colors stored in the color map
+#this is used to update the screen after a row has been cleared
+def showColors():
+    #y is in the outer loop because 2d list indexing is (column, row)
+    for y in range(0, len(color_map)):
+        for x in range(0, len(color_map[y])):
+            #use the drawShape function to color in the boxes
+            #each element's index in the color map corresponds to its place on the screen, so the 
+                #index can be used to specify points
+            drawShape((x,y), color_map[y][x], [(0,0)])
+#isShapePlaced takes a global position and returns whether the shape is above a filled box 
+    #in the color map
+#global_pos {list}: a list of the global (relative to the top left corner of the screen) 
+    #points of a shape
+#return {boolean}: true or false whether any point of the shape is above a filled box or not
+def isShapePlaced(global_pos):
+    for (x, y) in global_pos:
+        #checks if the shape is touching the bottom of the screen
+        if y + 1 >= max_y:
+            return True
+        #"black" in the color map means the space is not filled yet
+        if color_map[y + 1][x] != "black":
+            return True
+    return False
+
+#getRandomShapeAndColor gives a random shape's relative points and its matching color
+#return {list}: a list of a shape's relative points
+#return {string}: a string of the color associated with the randomly generated shape
+def getRandomShapeAndColor():
+    #all the options in shapes_dict
+    letters = list(shapes_dict)
+    random_index = random.randint(0, len(letters) - 1)
+    shape = shapes_dict[letters[random_index]]
+
+    if shape == shapes_dict["I"]:
+        color = "cyan"
+
+    elif shape == shapes_dict["O"]:
+        color = "yellow"
+
+    elif shape == shapes_dict["J"]:
+        color = "blue"
+
+    elif shape == shapes_dict["L"]:
+        color = "orange"
+
+    elif shape == shapes_dict["S"]:
+        color = "green"
+
+    elif shape == shapes_dict["Z"]:
+        color = "red"
+
+    else:
+        color = "purple"
+    return shape, color
+
+#makeScreenAndWalls takes a screen width and height, creates dividing lines for tetris, 
+    #and generates a list of the points that make up the screen's walls
+#width {int}: the pixel width of the screen to be drawn and found bounds for
+#height {int}: the pixel height of the screen to be drawn and found bounds for
+#return {list}: the points that make up the walls surrounding the screen
+def makeScreenAndWalls(width, height):    
+    for x in range(0, width, block_size):
+        pygame.draw.line(screen, "grey", (x, 0), (x, height))
+
+    for y in range(0, height, block_size):
+        pygame.draw.line(screen, "grey", (0, y), (width, y))
+
+    #convert from pixels to tetris block measurements
+    x_len = int(width / block_size)
+    y_len = int(height / block_size)
+
+    walls = []
+    #iterate along each wall (left, right, bottom, top) and append wall points
+    for i in range(0, y_len):
+        walls.append((-1, i))
+
+    for i in range(0, y_len):
+        walls.append((x_len, i))
+
+    for i in range(0, x_len):
+        walls.append((i, y_len))
+
+    for i in range(0, x_len):
+        walls.append((i, -1))
+
+    return walls
+
+#makeMap makes a blank color map of only black elements
+#width {int}: the pixel width of the screen
+#height {int}: the pixel height of the screen
+#return {list}: a blank color map with only "black" elements in it
+def makeMap(width, height):
+    color_map = []
+    for i in range(0, int(height / block_size)):
+        color_map.append(["black"] * int(width / block_size))
+    return color_map
+
+#drawDesign draws the home screen and lose screen blocks design
+#red {boolean}: optional parameter of whether the colors should be overriden to red. Defaults to false
+#this parameter is only used in the end screen
+def drawDesign(red = False):
+    drawShape([2,11], "red" if red is True else "blue", getRotatedShape(shapes_dict["J"]))
+    drawShape([0,9], "red" if red is True else "cyan", getRotatedShape(shapes_dict["I"]))
+    drawShape([0,6], "red" if red is True else "yellow", shapes_dict["O"])
+    drawShape([4,10], "red" if red is True else "red", shapes_dict["Z"])
+    drawShape([7,10], "red" if red is True else "orange", getRotatedShape(shapes_dict["L"]))
+    drawShape([8,11], "red" if red is True else "cyan", shapes_dict["I"])
+    drawShape([11,10], "red" if red is True else "red", shapes_dict["Z"])
+    drawShape([14,11], "red" if red is True else "purple", getRotatedShape(shapes_dict["T"], 180))
+    drawShape([18,10], "red" if red is True else "yellow", shapes_dict["O"])
+    drawShape([15,10], "red" if red is True else "green", getRotatedShape(shapes_dict["S"], 90))
+    drawShape([2,9], "red" if red is True else "purple", shapes_dict["T"])
+    drawShape([5,8], "red" if red is True else "green", getRotatedShape(shapes_dict["S"], 90))
+    drawShape([8,9], "red" if red is True else "blue", getRotatedShape(shapes_dict["J"]))
+    drawShape([12,9], "red" if red is True else "yellow", shapes_dict["O"])
+    drawShape([17,9], "red" if red is True else "red", getRotatedShape(shapes_dict["Z"], 90))
+    drawShape([19,7], "red" if red is True else "cyan", getRotatedShape(shapes_dict["I"]))
+    drawShape([17,7], "red" if red is True else "purple", shapes_dict["T"])
+    drawShape([2,7], "red" if red is True else "green", shapes_dict["S"])
+    drawShape([11,8], "red" if red is True else "cyan", shapes_dict["I"])
+    drawShape([15,7], "red" if red is True else "orange", getRotatedShape(shapes_dict["L"], 180))
+
+#------------------------------------------------------------------------------------------------------#
+#initialize variables
+curr_state = "home"
+
+#area on which the blocks are moved and placed
+game_screen_width = 600
+game_screen_height = 600
+
+#full screen area
+screen_width = 1000
+screen_height = 600
+
+screen = pygame.display.set_mode((screen_width, screen_height))
+clock = pygame.time.Clock()
+running = True
+dt = 0
+block_size = 50
+
+color_map = makeMap(screen_width, screen_height)
+#contains the bounds of the screen
+max_x = len(color_map[0])
+max_y = len(color_map)
+
+#contains all the shapes
+#each entry is comprised of relative points for that shape, relative to the (0,0) in that list
+shapes_dict = {
+    #Use a list of tuples to denote boxes on the tetris field
+    #Each tuple signifies a box to be filled in that is part of the shape
+    "I": [(-1,0), (0,0), (1,0), (2,0)],
+    "O": [(0,0), (1,0), (0,1), (1,1)],
+    "T": [(-1,0), (0,0), (1,0), (0,1)],
+    "L": [(0,-1), (0,0), (0,1), (1,1)],
+    "J": [(0,-1), (0,0), (0,1), (-1,1)],
+    "S": [(0,0), (1,0), (0,1), (-1,1)],
+    "Z": [(0,0), (-1,0), (0,1), (1,1)]
+}
+
+#contains shape position relative to the screen
+shape_pos = [7,1]
+shape_locked = False
+
+score = 0
+
+#code for the letters, words, and font of the title screen
+title_font = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 130)
+title_surface_T1 = title_font.render("T", False, "red")
+title_surface_E = title_font.render("E", False, "orange")
+title_surface_T2 = title_font.render("T", False, "yellow")
+title_surface_R = title_font.render("R", False, "green")
+title_surface_I = title_font.render("I", False, "blue")
+title_surface_S = title_font.render("S", False, "purple")
+
+
+#code for instructions on what to do next/ how to play
+continue_font = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 28)
+continue_surface = continue_font.render("Press Enter to Play", False, "white")
+instructions_font = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 16)
+instructions_surface = instructions_font.render("Use A,S,D to move and left/right arrows to rotate", 
+                                                False, "white")
+
+#code for score
+score_font = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 28)
+score_surface = score_font.render("Score: " + str(score), False, "white")
+
+#code for next piece heading
+preview_font = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 28)
+preview_surface = preview_font.render("Next Piece:", False, "white")
+
+#code for end screen font
+end_font1 = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 150)
+end_surface1 = end_font1.render("GAME", False, "red")
+end_font2 = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 150)
+end_surface2 = end_font2.render("OVER", False, "red")
+play_again_font = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 16)
+play_again_surface = play_again_font.render("Press Enter to Play Again", False, "white")
+esc_font = pygame.font.Font("Press_Start_2P\PressStart2P-Regular.ttf", 16)
+esc_surface = esc_font.render("Press Escape to Leave", False, "white")
+
+
+
+grav_timer = 0
+grav_delay = 1
+
+#list of filled boxes, updates through game
+limited_boxes = []
+
+#variables for sliding the piece for a fraction of a second after it lands, like actual tetris
+slide_count = 25
+grav_locked = False
+
+#test code for holding
+hold = []
+hold_temp = []
+#------------------------------------------------------------------------------------------------------#
+#main game loop
+while running:
+    if (curr_state == "home"):
+        #visuals
+        makeScreenAndWalls(screen_width, screen_height)
+        drawDesign()
+
+        #title
+        screen.blit(title_surface_T1, (135,85))
+        screen.blit(title_surface_E, (257,85))
+        screen.blit(title_surface_T2, (365,85))
+        screen.blit(title_surface_R, (490,85))
+        screen.blit(title_surface_I, (600,85))
+        screen.blit(title_surface_S, (725,85))
+        screen.blit(instructions_surface, (110,270))
+        screen.blit(continue_surface, ((250, 220)))
+
+        pygame.display.flip()
+        dt = clock.tick(60) / 1000
+        for event in pygame.event.get():
+            #if close tab X button is pressed
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.KEYDOWN:
+                #if enter is pressed
+                if event.key == pygame.K_RETURN:
+                    #update variables for gameplay
+                    curr_state = "game"
+                    block_size = 40
+                    color_map = makeMap(game_screen_width, game_screen_height)
+                    max_x = len(color_map[0])
+                    max_y = len(color_map)
+                    shape, shape_color = getRandomShapeAndColor()
+                    next_shape, next_shape_color = getRandomShapeAndColor()
+                    
+    elif (curr_state == "game"):
+        #visuals
+        screen.fill("black")
+        #update limited boxes for anything that is not black (not filled) in the color map
+        limited_boxes = [(x, y) for y in range(max_y) for x in range(max_x) 
+                         if color_map[y][x] != "black"]
+        showColors()
+        wall_boxes = makeScreenAndWalls(game_screen_width, game_screen_height)
+        score_surface = score_font.render("score: " + str(score), False, next_shape_color)
+
+        screen.blit(score_surface, (670, 50))
+        preview_surface = preview_font.render("Next Piece:", False, next_shape_color)
+        screen.blit(preview_surface, (685, 300))
+        drawShape([19.55,10.5], next_shape_color, next_shape)
+
+        #if the shape hasn't been placed yet, apply gravity
+        #testing for sliding, used to be not shape_locked
+        if (not grav_locked):
+            grav_timer += dt
+
+            if grav_timer > grav_delay:
+                grav_timer = 0
+                shape_pos = [shape_pos[0], shape_pos[1] + 1]
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+
+            if event.type == pygame.KEYDOWN:
+                if (not shape_locked):
+                    #for all movement, use a request variable to first check if movement 
+                        #is possible with isShapePosValid, then complete movement
+                    #moves down
+                    if event.key == pygame.K_s:
+                        request_shape_pos = [shape_pos[0], shape_pos[1] + 1]
+
+                        if isShapePosValid(wall_boxes + limited_boxes, shape, request_shape_pos):
+                            shape_pos = request_shape_pos
+
+                    #moves left
+                    if event.key == pygame.K_a:
+                        request_shape_pos = [shape_pos[0] - 1, shape_pos[1]]
+
+                        if isShapePosValid(wall_boxes + limited_boxes, shape, request_shape_pos):
+                            shape_pos = request_shape_pos
+
+                    #moves right
+                    if event.key == pygame.K_d:
+                        request_shape_pos = [shape_pos[0] + 1, shape_pos[1]]
+
+                        if isShapePosValid(wall_boxes + limited_boxes, shape, request_shape_pos):
+                            shape_pos = request_shape_pos
+
+                    #rotates counterclockwise
+                    if event.key == pygame.K_LEFT:
+                        request_shape_pos = getRotatedShape(shape, -90)
+
+                        if isShapePosValid(wall_boxes + limited_boxes, request_shape_pos, shape_pos):
+                            shape = request_shape_pos
+
+                    #rotates clockwise        
+                    if event.key == pygame.K_RIGHT:
+                        request_shape_pos = getRotatedShape(shape, 90)
+
+                        if isShapePosValid(wall_boxes + limited_boxes, request_shape_pos, shape_pos):
+                            shape = request_shape_pos
+
+
+        drawShape(shape_pos, shape_color, shape)
+        drawShape([0,0], "dark grey", wall_boxes)
+
+        if (isShapePlaced(getGlobalPos(shape_pos, shape))):
+            #if the number of frames a piece is in the sliding window is more than one,
+                #stop gravity and reduce window by 1 frame
+            if slide_count > 0:
+                grav_locked = True
+                slide_count -= 1
+            else:
+                #reset slide window
+                slide_count = 25
+
+                placed_coords = getGlobalPos(shape_pos, shape)
+                #end game check, ends game if the placed block is in the space of the block 
+                    #to be spawned next
+                for i in placed_coords:
+                    if i == (7,1):
+                        #resets variables for end screen
+                        shape = next_shape
+                        shape_color = next_shape_color
+                        shape_pos = [7,1]
+                        drawShape(shape_pos, shape_color, shape)
+                        pygame.time.wait(2000)
+                        score = 0
+                        curr_state = "end"
+                        screen.fill("black")
+                        color_map = makeMap(screen_width, screen_height)
+                        grav_delay = 1
+                        block_size = 50
+
+                else:
+                    grav_locked = False
+
+                    #continues with game
+                    populateColorMap(placed_coords, shape_color)
+                    score += 100 * checkForRow()
+                    shape = next_shape
+                    shape_color = next_shape_color
+                    next_shape, next_shape_color = getRandomShapeAndColor()
+                    shape_pos = [7,1]
+                    #gravity occurs with higher frequency with every block placed
+                    #make sure gravity isn't 0 after reduction
+                    if grav_delay - 0.01 > 0:
+                        grav_delay -= 0.01
+
+        else:
+            grav_locked = False
+
+        pygame.display.flip()
+
+        dt = clock.tick(60) / 1000
+        #fulfill any move requests made by player
+        request_shape_pos = shape_pos
+
+    elif curr_state == "end":
+        #visuals
+        color_map = makeMap(screen_width, screen_height)
+        makeScreenAndWalls(screen_width, screen_height)
+        drawDesign(red = True)
+        screen.blit(end_surface1, (0,0))
+        screen.blit(end_surface2, (400,150))
+        screen.blit(play_again_surface, (600, 70))
+        screen.blit(esc_surface, (0, 220))
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+
+                if event.key == pygame.K_RETURN:
+                    #reset variables for gameplay
+                    curr_state = "game"
+                    block_size = 40
+                    color_map = makeMap(game_screen_width, game_screen_height)
+                    max_x = len(color_map[0])
+                    max_y = len(color_map)
+                    shape, shape_color = getRandomShapeAndColor()
+                    next_shape, next_shape_color = getRandomShapeAndColor()
+                    
+        pygame.display.flip()
+        dt = clock.tick(60) / 1000
+
+#when the window is closed, end pygame
+pygame.quit()
